@@ -60,7 +60,9 @@ fun ConversionActions(
             }
         }
         statusMessage = when (outcome) {
-            NoteWriteOutcome.Written -> "Converted and saved (${engine.label})."
+            // Success is self-evident from the bullets appearing in the note —
+            // no status line, so the canvas area stays clean.
+            NoteWriteOutcome.Written -> null
             NoteWriteOutcome.AmbiguousMeeting ->
                 "Converted, but more than one meeting matches this time and title — rename one so they're distinct, then convert again."
             NoteWriteOutcome.MeetingNotFound ->

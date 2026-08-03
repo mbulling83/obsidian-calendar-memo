@@ -561,7 +561,7 @@ private fun VaultFileEditor(
                                                 version++
                                                 lastInsert = insertIndex to newLines.size
                                                 reloadKey++
-                                                statusMessage = "Converted and saved (${engine.label})."
+                                                statusMessage = null
                                             } else {
                                                 statusMessage = "Converted, but couldn't write to the file."
                                             }
