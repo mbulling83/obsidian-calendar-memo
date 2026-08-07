@@ -69,7 +69,8 @@ private class AgendaRemoteViewsFactory(
         val entry = meetings[position]
         return RemoteViews(context.packageName, R.layout.widget_agenda_item).apply {
             setTextViewText(R.id.item_time, "${entry.startTime} - ${entry.endTime}")
-            setTextViewText(R.id.item_title, entry.title)
+            // Wiki-link brackets are noise on the home screen — show the text.
+            setTextViewText(R.id.item_title, stripWikiLinks(entry.title))
             // Every row opens the app via the template set on the collection.
             setOnClickFillInIntent(R.id.item_root, Intent())
         }

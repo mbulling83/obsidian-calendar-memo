@@ -1,5 +1,6 @@
 package com.boxmemo.app.widget
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -26,23 +27,43 @@ class AgendaWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         appWidgetIds.forEach { id -> updateWidget(context, appWidgetManager, id) }
+        rememberPushedSignature(context, agendaSignature(context))
+        // Existing widgets predate the poll (and reboots drop alarms), so
+        // re-arm here rather than only in onEnabled.
+        schedulePoll(context)
+    }
+
+    override fun onEnabled(context: Context) {
+        schedulePoll(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        cancelPoll(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(
-                ComponentName(context, AgendaWidgetProvider::class.java),
-            )
-            // Force the collection to re-read the note, then redraw the header.
-            manager.notifyAppWidgetViewDataChanged(ids, R.id.agenda_list)
-            onUpdate(context, manager, ids)
+        when (intent.action) {
+            // An explicit refresh from the app: the note was just written, so
+            // push unconditionally.
+            ACTION_REFRESH -> {
+                schedulePoll(context)
+                pushUpdate(context, force = true)
+            }
+            // The two-minute poll: only redraw if the note actually changed.
+            ACTION_POLL -> {
+                schedulePoll(context) // self-heal if the repeat was dropped
+                pushUpdate(context, force = false)
+            }
         }
     }
 
     companion object {
         const val ACTION_REFRESH = "com.boxmemo.app.widget.ACTION_REFRESH"
+        const val ACTION_POLL = "com.boxmemo.app.widget.ACTION_POLL"
+
+        /** How often the widget re-checks the daily note for changes. */
+        private const val POLL_INTERVAL_MS = 2 * 60 * 1000L
 
         private val TITLE_FORMAT =
             DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
@@ -54,6 +75,61 @@ class AgendaWidgetProvider : AppWidgetProvider() {
             }
             context.sendBroadcast(intent)
         }
+
+        /**
+         * Redraws every placed widget. Unless [force], this is a no-op when the
+         * daily note hasn't changed since the last push — an e-ink panel
+         * shouldn't flash every two minutes for identical content.
+         */
+        private fun pushUpdate(context: Context, force: Boolean) {
+            val signature = agendaSignature(context)
+            if (!force && signature == lastPushedSignature(context)) return
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, AgendaWidgetProvider::class.java),
+            )
+            if (ids.isEmpty()) return
+            // Force the collection to re-read the note, then redraw the header.
+            manager.notifyAppWidgetViewDataChanged(ids, R.id.agenda_list)
+            ids.forEach { id -> updateWidget(context, manager, id) }
+            rememberPushedSignature(context, signature)
+        }
+
+        /**
+         * Arms the repeating two-minute poll so the widget follows edits made
+         * in Obsidian (or by LiveSync) without the app being opened. Inexact
+         * and non-waking on purpose: no exact-alarm permission, and no reason
+         * to wake a sleeping tablet to redraw a screen nobody's looking at.
+         * Re-arming replaces the existing alarm rather than stacking one.
+         */
+        private fun schedulePoll(context: Context) {
+            val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+            alarms.setRepeating(
+                AlarmManager.RTC,
+                System.currentTimeMillis() + POLL_INTERVAL_MS,
+                POLL_INTERVAL_MS,
+                pollPendingIntent(context),
+            )
+        }
+
+        private fun cancelPoll(context: Context) {
+            context.getSystemService(AlarmManager::class.java)
+                ?.cancel(pollPendingIntent(context))
+        }
+
+        private fun pollPendingIntent(context: Context): PendingIntent {
+            val intent = Intent(context, AgendaWidgetProvider::class.java).apply {
+                action = ACTION_POLL
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                POLL_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        private const val POLL_REQUEST_CODE = 1
 
         private fun updateWidget(
             context: Context,
