@@ -51,6 +51,29 @@ class OnyxInkSurfaceView(
     var isEraserActive: Boolean = false
 
     /**
+     * Blank-screen fix for Android 10/11 (e.g. the first Note Air): there
+     * SurfaceView punches its hole in the window with `drawColor(0, CLEAR)`,
+     * bounded only by the canvas clip. Compose's AndroidView doesn't clip it
+     * to this view's bounds, so the clear wiped the whole window — the UI was
+     * laid out but never visible. Android 12+ punches only the view's own
+     * area; clipping here makes every version behave that way.
+     */
+    override fun draw(canvas: android.graphics.Canvas) {
+        val saved = canvas.save()
+        canvas.clipRect(0, 0, width, height)
+        super.draw(canvas)
+        canvas.restoreToCount(saved)
+    }
+
+    /** As [draw]: SurfaceView punches its hole here when it skips draw(). */
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        val saved = canvas.save()
+        canvas.clipRect(0, 0, width, height)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(saved)
+    }
+
+    /**
      * Suspends raw-drawing pen capture without recreating the surface.
      *
      * Onyx raw drawing captures the pen *screen-wide*, bypassing the view
